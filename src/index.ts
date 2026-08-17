@@ -19,7 +19,7 @@ import {
   formatError,
   formatInfo,
 } from './ui/formatters.js';
-import { Frequency } from './types.js';
+import { Frequency, Priority, normalizePriority, VALID_PRIORITIES } from './types.js';
 
 export function createCli(storage: StorageAdapter = new FileStorage()): Command {
   const program = new Command();
@@ -36,18 +36,21 @@ export function createCli(storage: StorageAdapter = new FileStorage()): Command 
     .option('-f, --frequency <frequency>', 'Habit frequency: daily or weekly', 'daily')
     .option('-d, --desc <description>', 'Optional habit description')
     .option('-t, --tag <tags...>', 'Optional categorization tags')
+    .option('-p, --priority <priority>', `Habit priority: ${VALID_PRIORITIES.join('|')}`, 'medium')
     .action(async (title: string, options) => {
       try {
         const store = await storage.load();
         const freq: Frequency = options.frequency === 'weekly' ? 'weekly' : 'daily';
+        const priority: Priority = normalizePriority(options.priority);
         const { habit, store: newStore } = createHabit(store, {
           title,
           description: options.desc,
           frequency: freq,
+          priority,
           tags: options.tag,
         });
         await storage.save(newStore);
-        console.log(formatSuccess(`Created habit ${pc.bold(habit.title)} [${habit.id}] (${habit.frequency})`));
+        console.log(formatSuccess(`Created habit ${pc.bold(habit.title)} [${habit.id}] (${habit.frequency}, ${habit.priority})`));
       } catch (err: any) {
         console.error(formatError(err.message));
         process.exitCode = 1;
@@ -61,12 +64,23 @@ export function createCli(storage: StorageAdapter = new FileStorage()): Command 
     .description('List all active habits and their current streaks')
     .option('-a, --all', 'Show all habits including archived ones', false)
     .option('-t, --tag <tag>', 'Filter habits by tag')
+    .option('-p, --priority <priority>', `Filter habits by priority: ${VALID_PRIORITIES.join('|')}`)
     .action(async options => {
       try {
         const store = await storage.load();
+        let priorityOpt: Priority | undefined;
+        if (options.priority) {
+          if (!VALID_PRIORITIES.includes(options.priority)) {
+            throw new Error(
+              `Invalid priority "${options.priority}". Must be one of: ${VALID_PRIORITIES.join(', ')}`
+            );
+          }
+          priorityOpt = options.priority as Priority;
+        }
         const habits = getHabitsWithStreaks(store, {
           showArchived: options.all,
           tag: options.tag,
+          priority: priorityOpt,
         });
         console.log(formatHabitList(habits));
       } catch (err: any) {
