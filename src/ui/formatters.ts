@@ -1,6 +1,24 @@
 import pc from 'picocolors';
 import { format, subDays } from 'date-fns';
-import { HabitWithStreak, HabitStats, Habit } from '../types.js';
+import { HabitWithStreak, HabitStats, Habit, Priority, DEFAULT_PRIORITY, normalizePriority } from '../types.js';
+
+export interface PriorityBadge {
+  label: string;
+  formatted: string;
+}
+
+export function formatPriorityBadge(priority: Priority | undefined | null): PriorityBadge {
+  const normalized = normalizePriority(priority, DEFAULT_PRIORITY);
+  switch (normalized) {
+    case 'high':
+      return { label: 'HIGH', formatted: pc.bold(pc.red('[HIGH]')) };
+    case 'low':
+      return { label: 'LOW', formatted: pc.gray(pc.dim('[LOW]')) };
+    case 'medium':
+    default:
+      return { label: 'MED', formatted: pc.yellow('[MED]') };
+  }
+}
 
 export function formatHeader(text: string): string {
   return pc.bold(pc.cyan(`\n  ✦ ${text}\n`));
@@ -41,10 +59,11 @@ export function formatHabitList(habits: HabitWithStreak[]): string {
     }
 
     const freqBadge = habit.frequency === 'weekly' ? pc.magenta('weekly') : pc.dim('daily');
+    const priorityBadge = formatPriorityBadge(habit.priority).formatted;
     const tags = habit.tags.length > 0 ? pc.blue(habit.tags.map(t => `#${t}`).join(' ')) : '';
 
     lines.push(
-      `  ${statusIcon}  ${idBadge.padEnd(8)} ${titleText.padEnd(26)} ${streakBadge.padEnd(12)} ${freqBadge.padEnd(10)} ${tags}`
+      `  ${statusIcon}  ${idBadge.padEnd(8)} ${priorityBadge.padEnd(15)} ${titleText.padEnd(26)} ${streakBadge.padEnd(12)} ${freqBadge.padEnd(10)} ${tags}`
     );
   }
 
@@ -64,6 +83,7 @@ export function formatHabitDetail(habit: HabitWithStreak): string {
   lines.push(pc.gray('  ' + '─'.repeat(45)));
   lines.push(`  ${pc.dim('ID:')}          ${habit.id}`);
   lines.push(`  ${pc.dim('Frequency:')}   ${habit.frequency}`);
+  lines.push(`  ${pc.dim('Priority:')}    ${formatPriorityBadge(habit.priority).formatted}`);
   lines.push(`  ${pc.dim('Created:')}     ${format(new Date(habit.createdAt), 'yyyy-MM-dd')}`);
   if (habit.description) {
     lines.push(`  ${pc.dim('Description:')} ${habit.description}`);

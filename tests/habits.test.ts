@@ -66,6 +66,7 @@ describe('Habits Core Logic', () => {
         id: 'h-1',
         title: 'Workout',
         frequency: 'daily',
+        priority: 'medium',
         tags: [],
         createdAt: now.toISOString(),
         archived: false,
@@ -83,6 +84,7 @@ describe('Habits Core Logic', () => {
         id: 'h-1',
         title: 'Workout',
         frequency: 'daily',
+        priority: 'medium',
         tags: [],
         createdAt: now.toISOString(),
         archived: false,
@@ -105,6 +107,7 @@ describe('Habits Core Logic', () => {
         id: 'h-1',
         title: 'Workout',
         frequency: 'daily',
+        priority: 'medium',
         tags: [],
         createdAt: now.toISOString(),
         archived: false,
@@ -125,6 +128,7 @@ describe('Habits Core Logic', () => {
         id: 'h-1',
         title: 'Workout',
         frequency: 'daily',
+        priority: 'medium',
         tags: [],
         createdAt: now.toISOString(),
         archived: false,
@@ -169,7 +173,7 @@ describe('Habits Core Logic', () => {
 
     it('should archive or permanently delete habits', () => {
       const { store } = createHabit(initialStore, { title: 'Stretch' });
-      
+
       const archived = deleteHabit(store, 'h-1', false);
       expect(archived.habit.archived).toBe(true);
       expect(getHabitsWithStreaks(archived.store, { showArchived: false }).length).toBe(0);
@@ -177,6 +181,95 @@ describe('Habits Core Logic', () => {
 
       const permanent = deleteHabit(archived.store, 'h-1', true);
       expect(permanent.store.habits.length).toBe(0);
+    });
+  });
+
+  describe('Priority Field', () => {
+    it('should default new habit priority to medium', () => {
+      const { habit } = createHabit(initialStore, { title: 'Read Book' });
+      expect(habit.priority).toBe('medium');
+    });
+
+    it('should accept high priority on creation', () => {
+      const { habit } = createHabit(initialStore, {
+        title: 'Workout',
+        priority: 'high',
+      });
+      expect(habit.priority).toBe('high');
+    });
+
+    it('should accept low priority on creation', () => {
+      const { habit } = createHabit(initialStore, {
+        title: 'Stretch',
+        priority: 'low',
+      });
+      expect(habit.priority).toBe('low');
+    });
+
+    it('should fallback to medium when an invalid priority is supplied', () => {
+      const { habit } = createHabit(initialStore, {
+        title: 'Meditate',
+        // @ts-expect-error - exercising runtime normalization path
+        priority: 'urgent',
+      });
+      expect(habit.priority).toBe('medium');
+    });
+
+    it('should filter habits by priority', () => {
+      let store = initialStore;
+      store = createHabit(store, { title: 'Workout', priority: 'high' }).store;
+      store = createHabit(store, { title: 'Read', priority: 'medium' }).store;
+      store = createHabit(store, { title: 'Stretch', priority: 'low' }).store;
+
+      const highOnly = getHabitsWithStreaks(store, { priority: 'high' });
+      expect(highOnly.map(h => h.title)).toEqual(['Workout']);
+
+      const mediumOnly = getHabitsWithStreaks(store, { priority: 'medium' });
+      expect(mediumOnly.map(h => h.title)).toEqual(['Read']);
+
+      const lowOnly = getHabitsWithStreaks(store, { priority: 'low' });
+      expect(lowOnly.map(h => h.title)).toEqual(['Stretch']);
+
+      const all = getHabitsWithStreaks(store);
+      expect(all.length).toBe(3);
+    });
+
+    it('should combine priority filter with archived filter', () => {
+      let store = initialStore;
+      store = createHabit(store, { title: 'Workout', priority: 'high' }).store;
+      store = createHabit(store, { title: 'Read', priority: 'high' }).store;
+      const afterDelete = deleteHabit(store, 'Workout', false);
+      store = afterDelete.store;
+
+      const activeHigh = getHabitsWithStreaks(store, { priority: 'high' });
+      expect(activeHigh.map(h => h.title)).toEqual(['Read']);
+
+      const allHigh = getHabitsWithStreaks(store, {
+        priority: 'high',
+        showArchived: true,
+      });
+      expect(allHigh.map(h => h.title).sort()).toEqual(['Read', 'Workout']);
+    });
+
+    it('should tolerate legacy habits missing priority by treating them as medium', () => {
+      const legacyHabit = {
+        id: 'h-legacy',
+        title: 'Legacy',
+        frequency: 'daily' as const,
+        tags: [],
+        createdAt: new Date().toISOString(),
+        archived: false,
+        history: [],
+      } as Habit;
+
+      const legacyStore: HabitStore = {
+        version: 1,
+        habits: [legacyHabit],
+      };
+
+      const filtered = getHabitsWithStreaks(legacyStore, { priority: 'medium' });
+      expect(filtered.length).toBe(1);
+      expect(filtered[0].id).toBe('h-legacy');
     });
   });
 });
