@@ -1,3 +1,5 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import { Command } from 'commander';
 import pc from 'picocolors';
 import { FileStorage, StorageAdapter } from './storage.js';
@@ -12,6 +14,14 @@ import {
 } from './core/habits.js';
 import { calculateStats } from './core/stats.js';
 import {
+  serializeHabits,
+  prepareHabitsForExport,
+  normalizeExportFormat,
+  VALID_EXPORT_FORMATS,
+  DEFAULT_EXPORT_FORMAT,
+  ExportFormat,
+} from './core/export.js';
+import {
   formatHabitList,
   formatHabitDetail,
   formatStats,
@@ -19,7 +29,7 @@ import {
   formatError,
   formatInfo,
 } from './ui/formatters.js';
-import { Frequency } from './types.js';
+import { Frequency, Priority, normalizePriority, VALID_PRIORITIES } from './types.js';
 
 export function createCli(storage: StorageAdapter = new FileStorage()): Command {
   const program = new Command();
@@ -36,18 +46,21 @@ export function createCli(storage: StorageAdapter = new FileStorage()): Command 
     .option('-f, --frequency <frequency>', 'Habit frequency: daily or weekly', 'daily')
     .option('-d, --desc <description>', 'Optional habit description')
     .option('-t, --tag <tags...>', 'Optional categorization tags')
+    .option('-p, --priority <priority>', `Habit priority: ${VALID_PRIORITIES.join('|')}`, 'medium')
     .action(async (title: string, options) => {
       try {
         const store = await storage.load();
         const freq: Frequency = options.frequency === 'weekly' ? 'weekly' : 'daily';
+        const priority: Priority = normalizePriority(options.priority);
         const { habit, store: newStore } = createHabit(store, {
           title,
           description: options.desc,
           frequency: freq,
+          priority,
           tags: options.tag,
         });
         await storage.save(newStore);
-        console.log(formatSuccess(`Created habit ${pc.bold(habit.title)} [${habit.id}] (${habit.frequency})`));
+        console.log(formatSuccess(`Created habit ${pc.bold(habit.title)} [${habit.id}] (${habit.frequency}, ${habit.priority})`));
       } catch (err: any) {
         console.error(formatError(err.message));
         process.exitCode = 1;
@@ -61,12 +74,23 @@ export function createCli(storage: StorageAdapter = new FileStorage()): Command 
     .description('List all active habits and their current streaks')
     .option('-a, --all', 'Show all habits including archived ones', false)
     .option('-t, --tag <tag>', 'Filter habits by tag')
+    .option('-p, --priority <priority>', `Filter habits by priority: ${VALID_PRIORITIES.join('|')}`)
     .action(async options => {
       try {
         const store = await storage.load();
+        let priorityOpt: Priority | undefined;
+        if (options.priority) {
+          if (!VALID_PRIORITIES.includes(options.priority)) {
+            throw new Error(
+              `Invalid priority "${options.priority}". Must be one of: ${VALID_PRIORITIES.join(', ')}`
+            );
+          }
+          priorityOpt = options.priority as Priority;
+        }
         const habits = getHabitsWithStreaks(store, {
           showArchived: options.all,
           tag: options.tag,
+          priority: priorityOpt,
         });
         console.log(formatHabitList(habits));
       } catch (err: any) {
@@ -184,6 +208,38 @@ export function createCli(storage: StorageAdapter = new FileStorage()): Command 
       }
     });
 
+  // habit export [output-path]
+  program
+    .command('export [output]')
+    .description('Export habits, streaks, and history as JSON or CSV')
+    .option('-f, --format <format>', `Output format: ${VALID_EXPORT_FORMATS.join('|')}`, DEFAULT_EXPORT_FORMAT)
+    .option('-o, --out <filepath>', 'Write output to this file path instead of stdout')
+    .option('-a, --all', 'Include archived habits', false)
+    .action(async (output: string | undefined, options) => {
+      try {
+        const store = await storage.load();
+        const format: ExportFormat = normalizeExportFormat(options.format);
+        const destination = options.out ?? output;
+        const habits = prepareHabitsForExport(store, { showArchived: !!options.all });
+        const content = serializeHabits(habits, format);
+
+        if (destination) {
+          const absolute = path.resolve(destination);
+          const dir = path.dirname(absolute);
+          if (!fs.existsSync(dir)) {
+            fs.mkdirSync(dir, { recursive: true });
+          }
+          fs.writeFileSync(absolute, content, 'utf-8');
+          console.log(formatSuccess(`Exported ${pc.bold(habits.length.toString())} habit(s) as ${pc.cyan(format.toUpperCase())} to ${pc.underline(absolute)}`));
+        } else {
+          process.stdout.write(content);
+        }
+      } catch (err: any) {
+        console.error(formatError(err.message));
+        process.exitCode = 1;
+      }
+    });
+
   return program;
 }
 
@@ -191,4 +247,5 @@ export * from './types.js';
 export * from './storage.js';
 export * from './core/habits.js';
 export * from './core/stats.js';
+export * from './core/export.js';
 export * from './ui/formatters.js';
